@@ -24,8 +24,8 @@ function selfContainedCss(file, seen = new Set()) {
     });
 }
 // Text assets the page links to (theme CSS, runtime script, libraries), keyed by their path in the page.
-// Mermaid is left out: it is large and the plugin turns it off. Only the one theme the preview uses is kept (see THEME_CSS in main.src.js).
-const THEMES = ['theme/global.css', 'theme/layout/latex/latex.css', 'theme/color/paperwhite/paperwhite.css'];
+// Mermaid is left out: it is large and the plugin turns it off. Only the themes the preview uses are kept (see themeCss in main.src.js).
+const THEMES = ['theme/global.css', 'theme/layout/latex/latex.css', 'theme/color/paperwhite/paperwhite.css', 'theme/color/darko/darko.css'];
 const assets = Object.fromEntries(readdirSync(install, { recursive: true })
   .map((p) => p.split('\\').join('/'))
   .filter((p) => /\.(css|js)$/.test(p) && !p.includes('mermaid') && (!p.startsWith('theme/') || THEMES.includes(p)) && statSync(join(install, p)).isFile())
