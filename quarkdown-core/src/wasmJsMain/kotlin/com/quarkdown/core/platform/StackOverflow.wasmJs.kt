@@ -1,4 +1,8 @@
 package com.quarkdown.core.platform
 
-// shortcut: a Wasm stack overflow traps instead of throwing, so it is never caught here; revisit if deep documents crash.
-internal actual fun Throwable.isStackOverflow(): Boolean = false
+// JS engines report stack exhaustion as a RangeError, caught in Kotlin/Wasm as a JsException.
+@OptIn(ExperimentalWasmJsInterop::class)
+internal actual fun Throwable.isStackOverflow(): Boolean = this is JsException && isRangeError(thrownValue)
+
+@OptIn(ExperimentalWasmJsInterop::class)
+private fun isRangeError(value: JsAny?): Boolean = js("value instanceof RangeError")

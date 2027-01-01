@@ -15,8 +15,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Compile to WebAssembly
-        run: ./gradlew :quarkdown-wasm:assemble --continue --stacktrace --no-parallel 2>&1 | tee build.log
-        shell: bash {0}
+        # The wasm link step needs more memory than the default; set here so other builds keep their defaults.
+        run: |
+          mkdir -p ~/.gradle
+          printf 'org.gradle.jvmargs=-Xmx5g\nkotlin.daemon.jvmargs=-Xmx7g\n' >> ~/.gradle/gradle.properties
+          ./gradlew :quarkdown-wasm:assemble -Pquarkdown.wasm=true --stacktrace --no-parallel 2>&1 | tee build.log
+        shell: bash
       - name: Errors summary
         if: always()
         run: |
@@ -25,12 +29,14 @@ jobs:
         if: always()
         run: find quarkdown-wasm/build -name '*.wasm' -o -name '*.mjs' | xargs -r ls -la
       - name: Run sample document
+        shell: bash
         run: |
           DIST=$(dirname "$(find quarkdown-wasm/build -path '*productionLibrary*' -name '*.wasm' | head -1)")
           echo "dist=$DIST"
+          test -n "$DIST" -a "$DIST" != "."
           (cd "$DIST" && npm install --no-audit --no-fund --ignore-scripts)
           node quarkdown-wasm/poc/run.mjs "$DIST"
-          node quarkdown-wasm/poc/stress.mjs "$DIST" docs 2>/dev/null
+          node quarkdown-wasm/poc/stress.mjs "$DIST" docs | grep -vE "^(Cannot resolve subdocument link|Unresolved reference|Cannot call function)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

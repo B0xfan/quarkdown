@@ -15,8 +15,8 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
-    // POC: web (WebAssembly) target for the modules the in-browser compiler needs.
-    if (project.name in setOf(
+    // POC: web (WebAssembly) target for the modules the in-browser compiler needs. Opt in with -Pquarkdown.wasm=true.
+    if (project.findProperty("quarkdown.wasm") == "true" && project.name in setOf(
             "quarkdown-core", "quarkdown-stdlib", "quarkdown-html", "quarkdown-plaintext",
             "quarkdown-install-layout-navigator", "quarkdown-native-library-annotations", "quarkdown-wasm",
         )

@@ -18,3 +18,8 @@ console.log(html);
 for (const must of ['<h1', 'Hi John', 'two plus three is 5', 'Item 3', 'Functions and conditions work', '<table']) {
   if (!html.includes(must)) { console.error('MISSING: ' + must); process.exitCode = 1; }
 }
+// Endless recursion must become an inline error box, not crash the whole compile.
+const rec = mod.compile('.function {loop}\n    n:\n    .loop {.n}\n\nbefore\n\n.loop {1}\n\nafter');
+if (!rec.includes('class="box error"') || !rec.includes('after')) { console.error('RECURSION not contained'); process.exitCode = 1; }
+// A system font name is left to the browser instead of failing as a missing file.
+if (mod.compile('.font {Arial}\n\nHello').includes('class="box error"')) { console.error('SYSTEM FONT failed'); process.exitCode = 1; }
