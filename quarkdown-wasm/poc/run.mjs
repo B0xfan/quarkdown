@@ -23,11 +23,12 @@ const rec = mod.compile('.function {loop}\n    n:\n    .loop {.n}\n\nbefore\n\n.
 if (!rec.includes('class="box error"') || !rec.includes('after')) { console.error('RECURSION not contained'); process.exitCode = 1; }
 // A system font name is left to the browser instead of failing as a missing file.
 if (mod.compile('.font {Arial}\n\nHello').includes('class="box error"')) { console.error('SYSTEM FONT failed'); process.exitCode = 1; }
-// Full page: defaults to a paged (book) document, and the caller's type and page size override the document's.
-const page = mod.compilePage(source, '', '');
+// Full page: the caller's type and page size override the document's (the sample declares plain).
+const page = mod.compilePage(source, 'paged', '');
 writeFileSync('poc-page.html', page);
 for (const must of ['new PagedDocument()', 'pagedjs/paged.polyfill.js', 'theme/theme.css', 'Hi John']) {
   if (!page.includes(must)) { console.error('PAGE MISSING: ' + must); process.exitCode = 1; }
 }
 if (!mod.compilePage('.doctype {plain}\n\nHello', 'slides', '').includes('new SlidesDocument()')) { console.error('FORCED TYPE ignored'); process.exitCode = 1; }
+if (!mod.compilePage('Hello', '', '').includes('new PagedDocument()')) { console.error('DEFAULT not paged'); process.exitCode = 1; }
 if (!mod.compilePage('Hello', '', 'A5').includes('148')) { console.error('PAGE SIZE ignored'); process.exitCode = 1; }
