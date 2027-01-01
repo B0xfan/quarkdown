@@ -64,6 +64,13 @@ function selfContained(page, scrollY) {
     .replace('</body>', `<script nonce="${nonce}">window.qdScroll = ${scrollY | 0}</script>${FRAME_SCRIPT.replace('<script>', `<script nonce="${nonce}">`)}</body>`);
 }
 
+// True when the engine's page has something to see: text, a picture, table, rule, checkbox or styled box. Parsing never runs the page's scripts.
+function hasContent(page) {
+  const body = new DOMParser().parseFromString(page, 'text/html').body;
+  body.querySelectorAll('script, template, style').forEach((e) => e.remove());
+  return !!(body.textContent.trim() || body.querySelector('img, svg, video, canvas, iframe, table, hr, input, [style]'));
+}
+
 class PreviewView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -100,7 +107,7 @@ class PreviewView extends ItemView {
     const pdf = bar.createEl('button', { text: 'Export PDF', cls: 'mod-cta' });
     pdf.onclick = () => this.frame?.contentWindow?.print();
     this.stage = root.createDiv('qd-stage');
-    this.blank = this.stage.createDiv({ cls: 'qd-blank', text: 'This note is empty.' });
+    this.blank = this.stage.createDiv('qd-blank');
     this.blank.hide();
 
     this.registerDomEvent(window, 'message', (e) => {
@@ -137,18 +144,13 @@ class PreviewView extends ItemView {
       const note = await this.source();
       const fm = getFrontMatterInfo(note);
       const src = fm.exists ? note.slice(fm.contentStart) : note;
-      const blank = !src.trim();
-      this.blank.toggle(blank);
-      if (blank) {
-        clearTimeout(this.fallback);
-        this.pending?.remove();
-        this.frame?.remove();
-        this.pending = this.frame = null;
-        this.status('Empty note');
-        return;
-      }
+      if (!src.trim()) return this.nothing('This note is empty.', 'Empty note');
       page = compilePage(src, this.layout, this.size);
+      // A note of only setting codes (title, author, page size) lays out as blank white pages; say why instead.
+      if (!hasContent(page)) return this.nothing('Nothing prints yet. Codes like Title and Author only set the book\'s details. Add some text, or the Cover page code from the codes window.', 'Nothing to print');
+      this.blank.hide();
     } catch (err) {
+      this.blank.hide();
       this.status(`Could not lay out this note: ${err?.message ?? err}`);
       return;
     }
@@ -160,6 +162,17 @@ class PreviewView extends ItemView {
     this.pending = frame;
     clearTimeout(this.fallback);
     this.fallback = setTimeout(() => this.pending === frame && this.swap(0), 10000);
+  }
+
+  // Shows a message in place of the preview.
+  nothing(message, status) {
+    clearTimeout(this.fallback);
+    this.pending?.remove();
+    this.frame?.remove();
+    this.pending = this.frame = null;
+    this.blank.setText(message);
+    this.blank.show();
+    this.status(status);
   }
 
   swap(pages) {
