@@ -1,5 +1,5 @@
 // Quarkdown (test): a side pane that lays out the open note as a Quarkdown book, slides or plain page, updated as you type.
-import { ItemView, MarkdownView, Modal, Plugin, debounce } from 'obsidian';
+import { ItemView, MarkdownView, Modal, Plugin, debounce, getFrontMatterInfo } from 'obsidian';
 import { importObject } from 'QD_DIST/quarkdown-quarkdown-wasm.import-object.mjs';
 import wasmBytes from 'QD_DIST/quarkdown-quarkdown-wasm.wasm';
 import assets from 'qd-assets';
@@ -93,13 +93,15 @@ class PreviewView extends ItemView {
         this.update();
       };
     }
+    this.foot = bar.createDiv({ cls: 'qd-foot', text: 'Open a note to see it laid out.' });
     const sel = bar.createEl('select', { cls: 'dropdown', attr: { 'aria-label': 'Page size' } });
     for (const [id, label] of SIZES) sel.createEl('option', { text: label, value: id });
     sel.onchange = () => { this.size = sel.value; this.update(); };
     const pdf = bar.createEl('button', { text: 'Export PDF', cls: 'mod-cta' });
     pdf.onclick = () => this.frame?.contentWindow?.print();
     this.stage = root.createDiv('qd-stage');
-    this.foot = root.createDiv({ cls: 'qd-foot', text: 'Open a note to see it laid out.' });
+    this.blank = this.stage.createDiv({ cls: 'qd-blank', text: 'This note is empty.' });
+    this.blank.hide();
 
     this.registerDomEvent(window, 'message', (e) => {
       if (e.data?.qd === 'scroll' && e.source === this.frame?.contentWindow) this.scrollY = e.data.y;
@@ -131,9 +133,23 @@ class PreviewView extends ItemView {
     let page;
     try {
       const { compilePage } = await this.plugin.engine;
-      page = compilePage(await this.source(), this.layout, this.size);
+      // The note's properties are Obsidian's, not the book's; a note with nothing else gets a message, not a blank white page.
+      const note = await this.source();
+      const fm = getFrontMatterInfo(note);
+      const src = fm.exists ? note.slice(fm.contentStart) : note;
+      const blank = !src.trim();
+      this.blank.toggle(blank);
+      if (blank) {
+        clearTimeout(this.fallback);
+        this.pending?.remove();
+        this.frame?.remove();
+        this.pending = this.frame = null;
+        this.status('Empty note');
+        return;
+      }
+      page = compilePage(src, this.layout, this.size);
     } catch (err) {
-      this.foot.setText(`Could not lay out this note: ${err?.message ?? err}`);
+      this.status(`Could not lay out this note: ${err?.message ?? err}`);
       return;
     }
     this.compileMs = Math.round(performance.now() - started);
@@ -154,8 +170,14 @@ class PreviewView extends ItemView {
     frame.removeClass('is-pending');
     this.frame = frame;
     this.pending = null;
-    const what = this.layout === 'slides' ? 'slides' : 'pages';
-    this.foot.setText(`${this.file.basename}${pages ? ` · ${pages} ${what}` : ''} · updated as you type (compiled in ${this.compileMs} ms)`);
+    const what = (this.layout === 'slides' ? 'slide' : 'page') + (pages === 1 ? '' : 's');
+    this.status(`${pages ? `${pages} ${what} · ` : ''}updated as you type`, `${this.file.basename} · compiled in ${this.compileMs} ms`);
+  }
+
+  // The status line is one line in the top bar; hovering shows the full text.
+  status(text, hover = text) {
+    this.foot.setText(text);
+    this.foot.setAttr('title', hover);
   }
 }
 
@@ -187,7 +209,7 @@ class CodesModal extends Modal {
     }
     foot.createSpan({ text: 'Shortcut can be changed in Settings › Hotkeys' });
 
-    this.q.addEventListener('input', () => { this.sel = 0; this.draw(); });
+    this.q.addEventListener('input', () => { this.sel = 0; this.draw(); this.list.scrollTop = 0; });
     this.scope.register([], 'ArrowDown', () => this.move(1));
     this.scope.register([], 'ArrowUp', () => this.move(-1));
     // A focused topic or Insert button handles its own Enter.
@@ -212,19 +234,21 @@ class CodesModal extends Modal {
       const b = this.cats.createEl('button', { cls: !q && cat === this.cat ? 'is-active' : '' });
       b.createSpan({ text: cat });
       b.createEl('small', { text: String(q ? this.shown.filter((i) => i.cat === cat).length : items.length) });
-      b.onclick = () => { this.cat = cat; this.q.value = ''; this.sel = 0; this.draw(); };
+      b.onclick = () => { this.cat = cat; this.q.value = ''; this.sel = 0; this.draw(); this.list.scrollTop = 0; };
     }
+    const top = this.list.scrollTop;
     this.list.empty();
     if (!this.shown.length) this.list.createDiv({ cls: 'qd-codes-empty', text: 'No codes match. Try another word.' });
     this.shown.forEach((i, n) => {
-      const row = this.list.createDiv({ cls: n === this.sel ? 'qd-code is-selected' : 'qd-code' });
+      const row = this.list.createDiv({ cls: `qd-code${n === this.sel ? ' is-selected' : ''}${i === this.added ? ' is-added' : ''}` });
       const name = row.createEl('b', { text: i.name });
       if (i.tag) name.createSpan({ cls: 'qd-code-tag', text: i.tag });
-      row.createEl('button', { cls: 'qd-code-insert', text: 'Insert' });
+      row.createEl('button', { cls: 'qd-code-insert', text: i === this.added ? 'Added ✓' : 'Insert' });
       if (i.desc) row.createEl('p', { text: i.desc });
       row.createEl('pre', { text: i.code });
-      row.onclick = (e) => { if (e.detail > 1 || !getSelection().isCollapsed) return; this.sel = n; this.insert(n); this.draw(); };
+      row.onclick = (e) => { if (e.detail > 1 || !getSelection().isCollapsed) return; this.sel = n; this.insert(n); };
     });
+    this.list.scrollTop = top;
   }
 
   // Puts the code at the cursor (selected text is kept) and leaves the cursor after it. Block codes go on their own lines,
@@ -243,7 +267,20 @@ class CodesModal extends Modal {
     }
     ed.replaceRange(text, at);
     ed.setCursor(ed.offsetToPos(ed.posToOffset(at) + text.length));
+    // The window covers the note, so the button itself confirms the insert.
+    this.added = item;
+    this.draw();
+    clearTimeout(this.addedTimer);
+    // Only the label changes back, so a selection or focused button in the window is not disturbed.
+    this.addedTimer = setTimeout(() => {
+      this.added = null;
+      const row = this.list.querySelector('.is-added');
+      row?.removeClass('is-added');
+      row?.querySelector('.qd-code-insert')?.setText('Insert');
+    }, 2500);
   }
+
+  onClose() { clearTimeout(this.addedTimer); }
 }
 
 module.exports = class QuarkdownTest extends Plugin {
