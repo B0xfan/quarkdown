@@ -19,7 +19,8 @@ jobs:
         shell: bash {0}
       - name: Errors summary
         if: always()
-        run: grep -E '^e: |FAILURE|What went wrong' -A3 build.log | head -200 || true
+        run: |
+          grep -E '^e: |FAILURE|What went wrong' -A3 build.log | head -200 || true
       - name: List output
         if: always()
         run: find quarkdown-wasm/build -name '*.wasm' -o -name '*.mjs' | xargs -r ls -la
