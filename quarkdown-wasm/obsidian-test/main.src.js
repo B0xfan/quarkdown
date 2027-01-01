@@ -1,8 +1,9 @@
 // Quarkdown (test): a side pane that lays out the open note as a Quarkdown book, slides or plain page, updated as you type.
-import { ItemView, MarkdownView, Plugin, debounce } from 'obsidian';
+import { ItemView, MarkdownView, Modal, Plugin, debounce } from 'obsidian';
 import { importObject } from 'QD_DIST/quarkdown-quarkdown-wasm.import-object.mjs';
 import wasmBytes from 'QD_DIST/quarkdown-quarkdown-wasm.wasm';
 import assets from 'qd-assets';
+import CODES from './codes.js';
 
 const VIEW = 'quarkdown-preview';
 const LAYOUTS = [['paged', 'Book'], ['plain', 'Plain'], ['slides', 'Slides']];
@@ -18,14 +19,18 @@ async function loadEngine() {
   return instance.exports;
 }
 
-// Runs inside the preview frame: reports the page count once layout settles, keeps the scroll position across updates.
+// Runs inside the preview frame: reports the page count once layout is done, keeps the scroll position across updates.
 const FRAME_SCRIPT = `<script>(() => {
   const count = () => document.querySelectorAll('.pagedjs_page').length || document.querySelectorAll('.reveal .slides > section').length;
   let last = -1, same = 0, tries = 0;
   const t = setInterval(() => {
     const n = count();
     same = n === last ? same + 1 : 0; last = n;
-    if ((same >= 3 && (n > 0 || tries > 10)) || ++tries > 60) {
+    // Books wait for isReady(), the engine's own done signal (its PDF export waits on it), because page splitting can pause long
+    // enough to fake a steady count. Slides and plain pages use the steady count (isReady stayed false for slides in the hidden test).
+    const book = document.body.classList.contains('quarkdown-paged') && window.isReady;
+    const done = book ? window.isReady() && same >= 1 : same >= 3 && (n > 0 || tries > 10);
+    if (done || ++tries > 60) {
       clearInterval(t);
       scrollTo(0, window.qdScroll || 0);
       parent.postMessage({ qd: 'ready', pages: n }, '*');
@@ -35,17 +40,28 @@ const FRAME_SCRIPT = `<script>(() => {
 })();</script>`;
 
 // Turns the engine's page into one self-contained document: linked scripts and styles are replaced by their bundled text.
+// Only the engine's own scripts get the nonce: those in the head before the sidebar template (which holds rendered headings),
+// and its slides settings script, matched only in its fixed shape. Script a note writes never runs.
 function selfContained(page, scrollY) {
   const esc = (s) => s.replace(/<\/(script|style)/gi, '<\\/$1');
-  return page
-    .replace(/<link rel="stylesheet" href="\.\/([^"]+)">/g, (_, p) =>
-      `<style>${esc(p === 'theme/theme.css' ? THEME_CSS : assets[p] ?? '')}</style>`)
-    .replace(/<script src="\.\/([^"]+)"( defer(="true")?)?><\/script>/g, (_, p) => {
-      if (!(p in assets)) console.warn('Quarkdown (test): not bundled, skipped', p);
-      return `<script>${esc(assets[p] ?? '')}</script>`;
-    })
+  const nonce = crypto.randomUUID().replace(/-/g, '');
+  const csp = `default-src 'none'; script-src 'nonce-${nonce}' 'strict-dynamic'; style-src 'unsafe-inline' https:; font-src data: https:; img-src data: blob: https: http:; connect-src https:; frame-src https:; media-src data: blob: https:`;
+  if (!/<body[\s>]/.test(page)) throw new Error('the engine returned a page without a body');
+  const cut = page.search(/<template[\s>]|<body[\s>]/);
+  // Nonce the engine's own tags first, then inline the bundled text, so library code is never rewritten.
+  const head = page.slice(0, cut)
     .replace('capabilities.mermaid = true;', '')
-    .replace('</body>', `<script>window.qdScroll = ${scrollY | 0}</script>${FRAME_SCRIPT}</body>`);
+    .replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`)
+    .replace(/<head>/, `<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)
+    .replace(/<link href="\.\/([^"]+)" rel="stylesheet">/g, (_, p) =>
+      `<style>${esc(p === 'theme/theme.css' ? THEME_CSS : assets[p] ?? '')}</style>`)
+    .replace(/<script nonce="\w+" src="\.\/([^"]+)"( defer(="true")?)?><\/script>/g, (_, p) => {
+      if (!(p in assets)) console.warn('Quarkdown (test): not bundled, skipped', p);
+      return `<script nonce="${nonce}">${esc(assets[p] ?? '')}</script>`;
+    });
+  return head + page.slice(cut)
+    .replace(/<script([^>]*)>(window\.slidesConfig = \{(?:\w+: (?:true|false|'[\w-]+'),)*\};)<\/script>/, `<script nonce="${nonce}"$1>$2</script>`)
+    .replace('</body>', `<script nonce="${nonce}">window.qdScroll = ${scrollY | 0}</script>${FRAME_SCRIPT.replace('<script>', `<script nonce="${nonce}">`)}</body>`);
 }
 
 class PreviewView extends ItemView {
@@ -143,13 +159,101 @@ class PreviewView extends ItemView {
   }
 }
 
+// The style codes window: search or browse common Quarkdown codes; picking one inserts it at the cursor and keeps the window open.
+const ALL_CODES = CODES.flatMap(([cat, items]) => items.map(([name, desc, code, tag, inline]) => ({ cat, name, desc, code, tag, inline })));
+
+class CodesModal extends Modal {
+  constructor(app, editor) {
+    super(app);
+    this.editor = editor;
+    this.cat = CODES[0][0];
+    this.sel = 0;
+    this.shown = [];
+  }
+
+  onOpen() {
+    this.modalEl.addClass('qd-codes');
+    const head = this.contentEl.createDiv('qd-codes-head');
+    head.createEl('h2', { text: 'Quarkdown codes' });
+    this.q = head.createEl('input', { type: 'search', attr: { placeholder: 'Search, e.g. page number, footnote, two columns', 'aria-label': 'Search codes' } });
+    const body = this.contentEl.createDiv('qd-codes-body');
+    this.cats = body.createDiv('qd-codes-cats');
+    this.list = body.createDiv('qd-codes-list');
+    const foot = this.contentEl.createDiv('qd-codes-foot');
+    for (const [keys, what] of [[['↑', '↓'], 'move'], [['Enter'], 'insert at cursor'], [['Esc'], 'close']]) {
+      const s = foot.createSpan();
+      keys.forEach((k) => { s.createEl('kbd', { text: k }); s.appendText(' '); });
+      s.appendText(what);
+    }
+    foot.createSpan({ text: 'Shortcut can be changed in Settings › Hotkeys' });
+
+    this.q.addEventListener('input', () => { this.sel = 0; this.draw(); });
+    this.scope.register([], 'ArrowDown', () => this.move(1));
+    this.scope.register([], 'ArrowUp', () => this.move(-1));
+    // A focused topic or Insert button handles its own Enter.
+    this.scope.register([], 'Enter', () => { if (document.activeElement?.tagName === 'BUTTON') return; this.insert(this.sel); return false; });
+    this.draw();
+    this.q.focus();
+  }
+
+  move(by) {
+    this.sel = Math.max(0, Math.min(this.shown.length - 1, this.sel + by));
+    this.draw();
+    this.list.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
+    return false;
+  }
+
+  draw() {
+    const q = this.q.value.trim().toLowerCase();
+    this.shown = ALL_CODES.filter((i) => q ? `${i.name} ${i.desc} ${i.code}`.toLowerCase().includes(q) : i.cat === this.cat);
+    this.sel = Math.min(this.sel, Math.max(this.shown.length - 1, 0));
+    this.cats.empty();
+    for (const [cat, items] of CODES) {
+      const b = this.cats.createEl('button', { cls: !q && cat === this.cat ? 'is-active' : '' });
+      b.createSpan({ text: cat });
+      b.createEl('small', { text: String(q ? this.shown.filter((i) => i.cat === cat).length : items.length) });
+      b.onclick = () => { this.cat = cat; this.q.value = ''; this.sel = 0; this.draw(); };
+    }
+    this.list.empty();
+    if (!this.shown.length) this.list.createDiv({ cls: 'qd-codes-empty', text: 'No codes match. Try another word.' });
+    this.shown.forEach((i, n) => {
+      const row = this.list.createDiv({ cls: n === this.sel ? 'qd-code is-selected' : 'qd-code' });
+      const name = row.createEl('b', { text: i.name });
+      if (i.tag) name.createSpan({ cls: 'qd-code-tag', text: i.tag });
+      row.createEl('button', { cls: 'qd-code-insert', text: 'Insert' });
+      if (i.desc) row.createEl('p', { text: i.desc });
+      row.createEl('pre', { text: i.code });
+      row.onclick = (e) => { if (e.detail > 1 || !getSelection().isCollapsed) return; this.sel = n; this.insert(n); this.draw(); };
+    });
+  }
+
+  // Puts the code at the cursor (selected text is kept) and leaves the cursor after it. Block codes go on their own lines,
+  // with the blank lines Quarkdown needs around blocks such as <<<, and never inside the note's properties.
+  insert(n) {
+    const item = this.shown[n];
+    if (!item) return;
+    const ed = this.editor;
+    let at = ed.getCursor('to');
+    let text = item.code;
+    if (!item.inline) {
+      const end = ed.getLine(0) === '---' ? [...Array(ed.lineCount()).keys()].find((l) => l > 0 && ed.getLine(l) === '---') : undefined;
+      if (end !== undefined && at.line <= end) at = end + 1 < ed.lineCount() ? { line: end + 1, ch: 0 } : { line: end, ch: 3 };
+      const prevBlank = at.line === 0 || ed.getLine(at.line - 1).trim() === '';
+      text = `${at.ch > 0 ? '\n\n' : prevBlank ? '' : '\n'}${text}\n\n`;
+    }
+    ed.replaceRange(text, at);
+    ed.setCursor(ed.offsetToPos(ed.posToOffset(at) + text.length));
+  }
+}
+
 module.exports = class QuarkdownTest extends Plugin {
   onload() {
     this.engine = loadEngine();
     this.engine.catch((err) => console.error('Quarkdown (test): engine failed to load', err));
     this.registerView(VIEW, (leaf) => new PreviewView(leaf, this));
     this.addRibbonIcon('book-open', 'Toggle book preview', () => this.toggle());
-    // Default Cmd/Ctrl+Shift+B; changeable in Settings > Hotkeys.
+    // Default hotkeys Cmd/Ctrl+Shift+K and Cmd/Ctrl+Shift+B; changeable in Settings > Hotkeys.
+    this.addCommand({ id: 'open-style-codes', name: 'Insert a style code', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'K' }], editorCallback: (editor) => new CodesModal(this.app, editor).open() });
     this.addCommand({ id: 'toggle-book-preview', name: 'Toggle book preview', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'B' }], callback: () => this.toggle() });
   }
 
