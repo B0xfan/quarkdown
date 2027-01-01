@@ -5,7 +5,7 @@ export default [
   ['Start a document', [
     ['Title', 'Sets the book title. Prints nothing by itself; Cover page and Running header show it.', '.docname {My Book}'],
     ['Author', 'Sets the author. Prints nothing by itself; Cover page shows it.', '.docauthor {John Hesch}'],
-    ['Cover page', 'Prints the title and author, centered. Put it after Title and Author.', '.center\n    #! .docname\n\n    .docauthor'],
+    ['Cover page', 'Prints the title and author, centered. Put it after Title and Author.', '.center {.text {.docname} size:{huge}}\n\n.center {.docauthor}'],
     ['Language', 'Sets hyphenation and quote style.', '.doclang {English}'],
     ['Book or PDF', 'Split into printed pages.', '.doctype {paged}'],
     ['Slides', 'One slide at a time; a new page break starts a new slide.', '.doctype {slides}'],
