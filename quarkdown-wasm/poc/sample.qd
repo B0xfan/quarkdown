@@ -1,0 +1,24 @@
+.docname {Proof of concept}
+.doctype {plain}
+
+# Hello from WebAssembly
+
+This page was compiled by **Quarkdown running as JavaScript/WebAssembly**, with no Java.
+
+.var {name} {John}
+
+Hi .name, two plus three is .sum {2} {3}.
+
+.foreach {1..3}
+    n:
+    - Item .n
+
+.if {.islower {2} than:{5}}
+    Functions and conditions work.
+
+$ E = mc^2 $
+
+| Plugin | Price |
+|--------|-------|
+| Reading Vault Pro | 19 |
+| Studio Vault | 10 |

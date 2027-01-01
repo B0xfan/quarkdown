@@ -1,0 +1,39 @@
+name: wasm-poc
+on:
+  push:
+    branches: [wasm-poc]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Compile to WebAssembly
+        run: ./gradlew :quarkdown-wasm:assemble --continue --stacktrace 2>&1 | tee build.log
+        shell: bash {0}
+      - name: Errors summary
+        if: always()
+        run: grep -E '^e: |FAILURE|What went wrong' -A3 build.log | head -200 || true
+      - name: List output
+        if: always()
+        run: find quarkdown-wasm/build -name '*.wasm' -o -name '*.mjs' | xargs -r ls -la
+      - name: Run sample document
+        run: |
+          DIST=$(dirname "$(find quarkdown-wasm/build -path '*productionLibrary*' -name '*.wasm' | head -1)")
+          echo "dist=$DIST"
+          node quarkdown-wasm/poc/run.mjs "$DIST"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wasm-poc
+          path: |
+            build.log
+            poc-output.html
+            quarkdown-wasm/build/dist/
+            quarkdown-wasm/build/compileSync/

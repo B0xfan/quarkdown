@@ -15,6 +15,18 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
+    // POC: web (WebAssembly) target for the modules the in-browser compiler needs.
+    if (project.name in setOf(
+            "quarkdown-core", "quarkdown-stdlib", "quarkdown-html", "quarkdown-plaintext",
+            "quarkdown-install-layout-navigator", "quarkdown-native-library-annotations", "quarkdown-wasm",
+        )
+    ) {
+        @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+        wasmJs {
+            nodejs()
+            if (project.name == "quarkdown-wasm") binaries.library()
+        }
+    }
     sourceSets {
         commonTest.dependencies {
             implementation(kotlin("test"))
