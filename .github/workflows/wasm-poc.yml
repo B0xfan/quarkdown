@@ -21,6 +21,9 @@ jobs:
           printf 'org.gradle.jvmargs=-Xmx5g\nkotlin.daemon.jvmargs=-Xmx7g\n' >> ~/.gradle/gradle.properties
           ./gradlew :quarkdown-wasm:assemble -Pquarkdown.wasm=true --stacktrace --no-parallel 2>&1 | tee build.log
         shell: bash
+      - name: Build page assets (theme, runtime script, libraries)
+        run: ./gradlew :quarkdown-html:bundleTypeScript :quarkdown-html:assembleThemes :quarkdown-html:bundleThirdParty --no-parallel 2>&1 | tee -a build.log
+        shell: bash
       - name: Errors summary
         if: always()
         run: |
@@ -44,5 +47,7 @@ jobs:
           path: |
             build.log
             poc-output.html
+            poc-page.html
+            quarkdown-html/build/install/
             quarkdown-wasm/build/dist/
             quarkdown-wasm/build/compileSync/

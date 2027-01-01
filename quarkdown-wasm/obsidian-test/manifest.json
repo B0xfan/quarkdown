@@ -1,0 +1,9 @@
+{
+  "id": "quarkdown-test",
+  "name": "Quarkdown (test)",
+  "version": "0.0.1",
+  "minAppVersion": "1.5.0",
+  "description": "Test build: renders quarkdown code blocks with the Quarkdown engine compiled to WebAssembly.",
+  "author": "John Hesch",
+  "isDesktopOnly": false
+}
