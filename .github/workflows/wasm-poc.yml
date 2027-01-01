@@ -28,7 +28,9 @@ jobs:
         run: |
           DIST=$(dirname "$(find quarkdown-wasm/build -path '*productionLibrary*' -name '*.wasm' | head -1)")
           echo "dist=$DIST"
+          (cd "$DIST" && npm install --no-audit --no-fund --ignore-scripts)
           node quarkdown-wasm/poc/run.mjs "$DIST"
+          node quarkdown-wasm/poc/stress.mjs "$DIST" docs 2>/dev/null
       - uses: actions/upload-artifact@v4
         if: always()
         with:
