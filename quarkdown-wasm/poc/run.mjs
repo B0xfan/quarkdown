@@ -1,11 +1,11 @@
 // Loads the compiled web build, compiles sample.qd, prints timing and the HTML.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const dist = process.argv[2];
 const entry = JSON.parse(readFileSync(join(dist, 'package.json'), 'utf8')).main;
 const t0 = performance.now();
-const mod = await import(join(process.cwd(), dist, entry));
+const mod = await import(resolve(dist, entry));
 const t1 = performance.now();
 const source = readFileSync(new URL('./sample.qd', import.meta.url), 'utf8');
 const html = mod.compile(source);

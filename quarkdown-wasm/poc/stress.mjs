@@ -1,22 +1,25 @@
-// Compiles every top-level wiki page with the web build; reports pass/fail and time.
+// Compiles every top-level wiki page with the web build; reports pass/fail and time. Exits 1 if any page fails.
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 const dist = process.argv[2], docs = process.argv[3];
-const mod = await import(join(process.cwd(), dist, 'quarkdown-quarkdown-wasm.mjs'));
-let ok = 0, fail = 0, errKinds = {}, total = 0, t0 = performance.now(), biggest = 0;
-for (const f of readdirSync(docs).filter(f => f.endsWith('.qd'))) {
-  const src = readFileSync(join(docs, f), 'utf8');
+const entry = JSON.parse(readFileSync(join(dist, 'package.json'), 'utf8')).main;
+const mod = await import(resolve(dist, entry));
+// The docs build prepends _setup.qd (shared helper functions) to every page; do the same.
+const setup = readFileSync(join(docs, '_setup.qd'), 'utf8') + '\n\n';
+let ok = 0, fail = 0, errKinds = {}, t0 = performance.now(), slowest = 0;
+for (const f of readdirSync(docs).filter(f => f.endsWith('.qd') && f !== '_setup.qd')) {
+  const src = setup + readFileSync(join(docs, f), 'utf8');
+  let kind = null;
   try {
     const s = performance.now();
     const html = mod.compile(src);
-    biggest = Math.max(biggest, performance.now() - s);
-    if (html.length > 0) ok++; else { fail++; errKinds['empty output'] = (errKinds['empty output'] || 0) + 1; }
-    total += html.length;
+    slowest = Math.max(slowest, performance.now() - s);
+    if (html.length === 0) kind = 'empty output';
   } catch (e) {
-    fail++;
-    const k = String(e?.message ?? e).split('\n')[0].slice(0, 110);
-    errKinds[k] = (errKinds[k] || []).concat(f);
+    kind = String(e?.message ?? e).split('\n')[0].slice(0, 110);
   }
+  if (kind === null) ok++; else { fail++; (errKinds[kind] ??= []).push(f); }
 }
-console.log(`pages ok ${ok}, failed ${fail}, total ${Math.round(performance.now() - t0)} ms, slowest page ${Math.round(biggest)} ms`);
-for (const [k, v] of Object.entries(errKinds)) console.log('-', k, '=>', Array.isArray(v) ? v.join(', ') : v);
+console.log(`pages ok ${ok}, failed ${fail}, total ${Math.round(performance.now() - t0)} ms, slowest page ${Math.round(slowest)} ms`);
+for (const [k, v] of Object.entries(errKinds)) console.log('-', k, '=>', v.join(', '));
+if (fail > 0 || ok === 0) process.exitCode = 1;
