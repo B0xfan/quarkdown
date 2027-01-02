@@ -38,3 +38,9 @@
   .qd-codes-head h2 { display: none; }
   .qd-code-insert { opacity: 1; }
 }
+
+/* Style shortcuts: a small list under the cursor, like a dropdown, with the note still visible around it. */
+.qd-pick-at .modal-bg { opacity: 0 !important; }
+.qd-pick-at .qd-pick { position: fixed; width: 360px; max-width: calc(100vw - 16px); max-height: 350px; margin: 0; }
+.qd-pick-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.qd-pick-row small { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }

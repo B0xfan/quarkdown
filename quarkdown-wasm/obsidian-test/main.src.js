@@ -4,6 +4,7 @@ import { importObject } from 'QD_DIST/quarkdown-quarkdown-wasm.import-object.mjs
 import wasmBytes from 'QD_DIST/quarkdown-quarkdown-wasm.wasm';
 import assets from 'qd-assets';
 import CODES from './codes.js';
+import { DotSuggest, insertCode, openPicker } from './picker.js';
 
 const VIEW = 'quarkdown-preview';
 const LAYOUTS = [['paged', 'Book'], ['plain', 'Plain'], ['slides', 'Slides']];
@@ -312,23 +313,10 @@ class CodesModal extends Modal {
     this.list.scrollTop = top;
   }
 
-  // Puts the code at the cursor (selected text is kept) and leaves the cursor after it. Block codes go on their own lines,
-  // with the blank lines Quarkdown needs around blocks such as <<<, and never inside the note's properties.
   insert(n) {
     const item = this.shown[n];
     if (!item) return;
-    const ed = this.editor;
-    let at = ed.getCursor('to');
-    let text = item.code;
-    const end = ed.getLine(0) === '---' ? [...Array(ed.lineCount()).keys()].find((l) => l > 0 && ed.getLine(l) === '---') : undefined;
-    if (end !== undefined && at.line <= end) at = end + 1 < ed.lineCount() ? { line: end + 1, ch: 0 } : { line: end, ch: 3 };
-    if (item.inline && at.ch === 3 && at.line === end) text = `\n${text}`;
-    if (!item.inline) {
-      const prevBlank = at.line === 0 || ed.getLine(at.line - 1).trim() === '';
-      text = `${at.ch > 0 ? '\n\n' : prevBlank ? '' : '\n'}${text}\n\n`;
-    }
-    ed.replaceRange(text, at);
-    ed.setCursor(ed.offsetToPos(ed.posToOffset(at) + text.length));
+    insertCode(this.editor, item.code, item.inline);
     // The window covers the note, so the button itself confirms the insert.
     this.added = item;
     this.draw();
@@ -353,6 +341,11 @@ module.exports = class QuarkdownTest extends Plugin {
     this.addRibbonIcon('book-open', 'Toggle book preview', () => this.toggle());
     // Default hotkeys Cmd/Ctrl+Shift+K and Cmd/Ctrl+Shift+B; changeable in Settings > Hotkeys.
     this.addCommand({ id: 'open-style-codes', name: 'Insert a style code', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'K' }], editorCallback: (editor) => new CodesModal(this.app, editor).open() });
+    // Style shortcuts: Ctrl+T text, Ctrl+L layout, Ctrl+D document (Ctrl, not Cmd, so Cmd+T/L/D keep their Obsidian jobs).
+    for (const [g, name, key] of [['t', 'Text', 'T'], ['l', 'Layout', 'L'], ['d', 'Document', 'D']]) {
+      this.addCommand({ id: `style-${name.toLowerCase()}`, name: `${name} settings`, hotkeys: [{ modifiers: ['Ctrl'], key }], editorCallback: (editor) => openPicker(this.app, editor, g) });
+    }
+    this.registerEditorSuggest(new DotSuggest(this.app));
     this.addCommand({ id: 'toggle-book-preview', name: 'Toggle book preview', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'B' }], callback: () => this.toggle() });
   }
 
